@@ -3,11 +3,18 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val geoapifyApiKey = providers.gradleProperty("GEOAPIFY_API_KEY").orElse("").get()
+
 android {
     namespace = "fr.proxi.wake"
     compileSdk = 35
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
+        buildConfigField("String", "GEOAPIFY_API_KEY", "\"$geoapifyApiKey\"")
         applicationId = "fr.proxi.wake"
         minSdk = 26
         targetSdk = 35
