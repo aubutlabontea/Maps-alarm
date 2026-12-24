@@ -14,6 +14,10 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.media.RingtoneManager
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -29,6 +33,8 @@ class ProximityService : Service(), LocationListener {
     private var radiusMeters = 2_000
     private var trackingProviders = emptySet<String>()
     private var alertTriggered = false
+    private var headphonesOnly = false
+    private var alertPlayer: MediaPlayer? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -43,6 +49,7 @@ class ProximityService : Service(), LocationListener {
                 destinationLatitude = intent.getDoubleExtra(EXTRA_LATITUDE, Double.NaN)
                 destinationLongitude = intent.getDoubleExtra(EXTRA_LONGITUDE, Double.NaN)
                 radiusMeters = intent.getIntExtra(EXTRA_RADIUS, 2_000).coerceIn(100, 100_000)
+                headphonesOnly = intent.getBooleanExtra(EXTRA_HEADPHONES_ONLY, false)
                 if (destinationLatitude.isNaN() || destinationLongitude.isNaN() ||
                     destinationLatitude !in -90.0..90.0 || destinationLongitude !in -180.0..180.0
                 ) {
@@ -149,11 +156,52 @@ class ProximityService : Service(), LocationListener {
             .setCategory(Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
+            .setSilent(true)
             .setContentIntent(appPendingIntent())
             .build()
         getSystemService(NotificationManager::class.java).notify(ALERT_NOTIFICATION_ID, notification)
+        playArrivalSound()
         vibrate()
         stopTracking()
+    }
+
+    private fun playArrivalSound() {
+        val audioManager = getSystemService(AudioManager::class.java)
+        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val preferredDevice = if (headphonesOnly) {
+            outputs.firstOrNull { device ->
+                device.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    device.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    device.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    (Build.VERSION.SDK_INT >= 31 && device.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+            }
+        } else {
+            outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        }
+        if (preferredDevice == null) return
+        try {
+            alertPlayer?.release()
+            alertPlayer = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                setDataSource(this@ProximityService, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
+                setPreferredDevice(preferredDevice)
+                setOnCompletionListener { player ->
+                    player.release()
+                    if (alertPlayer === player) alertPlayer = null
+                }
+                prepare()
+                start()
+            }
+        } catch (_: Exception) {
+            alertPlayer?.release()
+            alertPlayer = null
+        }
     }
 
     private fun buildTrackingNotification(message: String = "Alerte à ${formatDistance(radiusMeters)} de la destination"): Notification =
@@ -215,7 +263,7 @@ class ProximityService : Service(), LocationListener {
             description = "Alerte sonore lorsque vous approchez de votre destination"
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 700, 400, 700, 400, 1_200)
-            setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), Notification.AUDIO_ATTRIBUTES_DEFAULT)
+            setSound(null, null)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         manager.createNotificationChannel(trackingChannel)
@@ -224,6 +272,8 @@ class ProximityService : Service(), LocationListener {
 
     private fun stopTracking() {
         if (::locationManager.isInitialized) locationManager.removeUpdates(this)
+        alertPlayer?.release()
+        alertPlayer = null
         trackingProviders = emptySet()
         broadcastTrackingState(false)
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -253,6 +303,7 @@ class ProximityService : Service(), LocationListener {
         const val EXTRA_LATITUDE = "latitude"
         const val EXTRA_LONGITUDE = "longitude"
         const val EXTRA_RADIUS = "radius_meters"
+        const val EXTRA_HEADPHONES_ONLY = "headphones_only"
         const val EXTRA_TRACKING = "tracking"
         private const val TRACKING_CHANNEL_ID = "tracking"
         private const val ALERT_CHANNEL_ID = "arrival_alert"
