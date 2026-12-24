@@ -77,8 +77,8 @@ class MainActivity : Activity() {
         Configuration.getInstance().userAgentValue = packageName
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         buildScreen()
-        requestLocationAccess()
         restoreDestination()
+        requestLocationAccess()
         updateTrackingButton(
             getSharedPreferences(PREFERENCES, MODE_PRIVATE).getBoolean(KEY_TRACKING, false)
         )
@@ -315,6 +315,26 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun makeDestinationIcon(): BitmapDrawable {
+        val size = (36 * resources.displayMetrics.density).toInt().coerceAtLeast(36)
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val center = size / 2f
+        paint.color = Color.rgb(42, 112, 190)
+        val path = android.graphics.Path().apply {
+            moveTo(center, size - 1f)
+            cubicTo(size * 0.42f, size * 0.68f, size * 0.12f, size * 0.48f, size * 0.12f, size * 0.31f)
+            cubicTo(size * 0.12f, size * 0.08f, size * 0.88f, size * 0.08f, size * 0.88f, size * 0.31f)
+            cubicTo(size * 0.88f, size * 0.48f, size * 0.58f, size * 0.68f, center, size - 1f)
+            close()
+        }
+        canvas.drawPath(path, paint)
+        paint.color = Color.WHITE
+        canvas.drawCircle(center, size * 0.31f, size * 0.12f, paint)
+        return BitmapDrawable(resources, bitmap)
+    }
+
     private fun makeUserLocationIcon(): BitmapDrawable {
         val size = (24 * resources.displayMetrics.density).toInt().coerceAtLeast(24)
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -420,6 +440,8 @@ class MainActivity : Activity() {
         destinationMarker = Marker(map).apply {
             position = point
             title = "Destination"
+            icon = makeDestinationIcon()
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
         }
         map.overlays.add(destinationMarker)
         map.invalidate()
