@@ -309,11 +309,8 @@ class MainActivity : Activity() {
         }
         destinationRow.addView(destinationLabel, LinearLayout.LayoutParams(0, -2, 1f))
         radiusPicker = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@MainActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                listOf("500 m", "1 km", "2 km", "5 km", "10 km")
-            )
+            adapter = darkSpinnerAdapter(listOf("500 m", "1 km", "2 km", "5 km", "10 km"))
+            background = roundedDarkControl()
             setSelection(2)
         }
         destinationRow.addView(radiusPicker)
@@ -331,11 +328,7 @@ class MainActivity : Activity() {
             setPadding(2, 12, 8, 12)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         audioModePicker = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@MainActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                listOf("Haut-parleur du téléphone", "Écouteurs connectés seulement")
-            )
+            adapter = darkSpinnerAdapter(listOf("Haut-parleur du téléphone", "Écouteurs connectés seulement"))
             setSelection(getSharedPreferences(PREFERENCES, MODE_PRIVATE).getInt(KEY_AUDIO_MODE, 0))
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -397,6 +390,36 @@ class MainActivity : Activity() {
             setColor(Color.rgb(27, 30, 35))
             cornerRadius = 14f
             setStroke(1, Color.rgb(55, 61, 68))
+        }
+
+    private fun darkSpinnerAdapter(items: List<String>): ArrayAdapter<String> =
+        object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items) {
+            private fun style(view: View): View {
+                (view as? TextView)?.apply {
+                    setTextColor(Color.rgb(245, 247, 250))
+                    textSize = 14f
+                    setPadding(
+                        (12 * resources.displayMetrics.density).toInt(),
+                        (10 * resources.displayMetrics.density).toInt(),
+                        (12 * resources.displayMetrics.density).toInt(),
+                        (10 * resources.displayMetrics.density).toInt()
+                    )
+                    background = GradientDrawable().apply {
+                        setColor(Color.rgb(27, 30, 35))
+                    }
+                }
+                return view
+            }
+
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                return style(super.getView(position, convertView, parent))
+            }
+
+            override fun getDropDownView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                return style(super.getDropDownView(position, convertView, parent))
+            }
+        }.apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         }
 
     private fun requestLocationAccess() {
