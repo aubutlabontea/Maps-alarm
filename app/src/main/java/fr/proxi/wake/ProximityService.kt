@@ -156,7 +156,6 @@ class ProximityService : Service(), LocationListener {
             .setCategory(Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
-            .setSilent(true)
             .setContentIntent(appPendingIntent())
             .build()
         getSystemService(NotificationManager::class.java).notify(ALERT_NOTIFICATION_ID, notification)
