@@ -10,6 +10,8 @@
     <application
         android:allowBackup="true"
         android:label="ProxiWake"
+        android:icon="@drawable/ic_launcher_proxi"
+        android:roundIcon="@drawable/ic_launcher_proxi"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
         <activity
