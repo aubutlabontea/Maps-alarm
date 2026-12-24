@@ -100,7 +100,7 @@ class MainActivity : Activity() {
         }
         addressInput = EditText(this).apply {
             hint = "Rechercher une adresse ou un lieu"
-            singleLine = true
+            setSingleLine(true)
         }
         searchRow.addView(addressInput, LinearLayout.LayoutParams(0, 52, 1f))
         searchRow.addView(Button(this).apply {
