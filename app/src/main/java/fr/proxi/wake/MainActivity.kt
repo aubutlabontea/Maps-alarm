@@ -11,18 +11,32 @@ import android.location.Geocoder
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Looper
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.ArrayAdapter
+import android.widget.AutoCompleteTextView
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import android.text.Editable
+import android.text.TextWatcher
+import android.os.Handler
+import android.graphics.drawable.GradientDrawable
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
@@ -37,12 +51,18 @@ import java.util.concurrent.Executors
 class MainActivity : Activity() {
     private lateinit var map: MapView
     private lateinit var locationManager: LocationManager
-    private lateinit var addressInput: EditText
+    private lateinit var addressInput: AutoCompleteTextView
     private lateinit var radiusPicker: Spinner
     private lateinit var destinationLabel: TextView
     private lateinit var trackingButton: Button
     private var destination: GeoPoint? = null
     private var destinationMarker: Marker? = null
+    private var userMarker: Marker? = null
+    private val searchHandler = Handler(Looper.getMainLooper())
+    private val searchResults = mutableListOf<SearchResult>()
+    private val searchExecutor = Executors.newSingleThreadExecutor()
+    private var searchRunnable: Runnable? = null
+    private var locationListener: LocationListener? = null
     private val geocoderExecutor = Executors.newSingleThreadExecutor()
     private var pendingStart = false
 
@@ -92,6 +112,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         geocoderExecutor.shutdown()
+        searchExecutor.shutdown()
+        searchHandler.removeCallbacksAndMessages(null)
         map.onDetach()
         super.onDestroy()
     }
@@ -115,15 +137,50 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        addressInput = EditText(this).apply {
-            hint = "Rechercher une adresse ou un lieu"
-            setSingleLine(true)
+        val searchShell = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(14, 0, 8, 0)
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = 28f
+                setStroke(1, Color.rgb(220, 225, 230))
+            }
         }
-        searchRow.addView(addressInput, LinearLayout.LayoutParams(0, 52, 1f))
-        searchRow.addView(Button(this).apply {
-            text = "Chercher"
+        addressInput = AutoCompleteTextView(this).apply {
+            hint = "Rechercher un lieu ou une adresse"
+            setSingleLine(true)
+            textSize = 15f
+            threshold = 2
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(4, 0, 4, 0)
+            setAdapter(ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, mutableListOf<String>()))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    schedulePlaceSearch(s?.toString().orEmpty())
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+            setOnItemClickListener { _, _, position, _ ->
+                searchResults.getOrNull(position)?.let { result ->
+                    setDestination(result.point)
+                    map.controller.animateTo(result.point)
+                    map.controller.setZoom(16.0)
+                    dismissDropDown()
+                }
+            }
+        }
+        searchShell.addView(addressInput, LinearLayout.LayoutParams(0, 52, 1f))
+        searchShell.addView(TextView(this).apply {
+            text = "⌕"
+            textSize = 28f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(45, 90, 75))
+            setPadding(8, 0, 8, 0)
             setOnClickListener { searchAddress() }
         })
+        searchRow.addView(searchShell, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 54))
         root.addView(searchRow)
 
         val instruction = TextView(this).apply {
@@ -135,6 +192,8 @@ class MainActivity : Activity() {
         map = MapView(this).apply {
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
+            isTilesScaledToDpi = true
+            setFlingEnabled(true)
             controller.setZoom(4.0)
             controller.setCenter(GeoPoint(56.0, -96.0))
             overlays.add(MapEventsOverlay(this@MainActivity, object : MapEventsReceiver {
@@ -240,8 +299,86 @@ class MainActivity : Activity() {
 
     private fun showUserLocation(location: Location) {
         val point = GeoPoint(location.latitude, location.longitude)
-        map.controller.setZoom(15.0)
-        map.controller.animateTo(point)
+        if (userMarker == null) {
+            userMarker = Marker(map).apply {
+                title = "Votre position"
+                icon = makeUserLocationIcon()
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            }
+            map.overlays.add(userMarker)
+        }
+        userMarker?.position = point
+        map.invalidate()
+        if (map.zoomLevelDouble < 10.0) {
+            map.controller.setZoom(15.0)
+            map.controller.animateTo(point)
+        }
+    }
+
+    private fun makeUserLocationIcon(): BitmapDrawable {
+        val size = (24 * resources.displayMetrics.density).toInt().coerceAtLeast(24)
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val center = size / 2f
+        paint.color = Color.WHITE
+        canvas.drawCircle(center, center, center - 1f, paint)
+        paint.color = Color.rgb(24, 170, 95)
+        canvas.drawCircle(center, center, center * 0.68f, paint)
+        return BitmapDrawable(resources, bitmap)
+    }
+
+    private data class SearchResult(val label: String, val point: GeoPoint)
+
+    private fun schedulePlaceSearch(query: String) {
+        searchRunnable?.let(searchHandler::removeCallbacks)
+        if (query.trim().length < 2) {
+            searchResults.clear()
+            return
+        }
+        searchRunnable = Runnable { fetchPlaceSuggestions(query.trim()) }
+        searchHandler.postDelayed(searchRunnable!!, 450L)
+    }
+
+    private fun fetchPlaceSuggestions(query: String) {
+        searchExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+                val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=7")
+                connection = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 7000
+                    readTimeout = 7000
+                    setRequestProperty("User-Agent", "ProxiWake/1.0 (Android app)")
+                }
+                val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                val features = json.optJSONArray("features") ?: return@execute
+                val found = mutableListOf<SearchResult>()
+                for (i in 0 until features.length()) {
+                    val feature = features.optJSONObject(i) ?: continue
+                    val props = feature.optJSONObject("properties") ?: continue
+                    val geometry = feature.optJSONObject("geometry") ?: continue
+                    val coords = geometry.optJSONArray("coordinates") ?: continue
+                    if (coords.length() < 2) continue
+                    val name = props.optString("name").takeIf { it.isNotBlank() } ?: continue
+                    val parts = listOf(name, props.optString("street"), props.optString("housenumber"), props.optString("city"), props.optString("state"), props.optString("country"))
+                        .filter { it.isNotBlank() }.distinct()
+                    found.add(SearchResult(parts.joinToString(", "), GeoPoint(coords.getDouble(1), coords.getDouble(0))))
+                }
+                runOnUiThread {
+                    if (addressInput.text.toString().trim() != query) return@runOnUiThread
+                    searchResults.clear()
+                    searchResults.addAll(found)
+                    val adapter = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, found.map { it.label })
+                    addressInput.setAdapter(adapter)
+                    if (found.isNotEmpty() && addressInput.hasFocus()) addressInput.showDropDown()
+                }
+            } catch (_: Exception) {
+                // Search is optional; keep the map usable when the network is unavailable.
+            } finally {
+                connection?.disconnect()
+            }
+        }
     }
 
     private fun searchAddress() {
