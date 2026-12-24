@@ -55,6 +55,7 @@ class MainActivity : Activity() {
     private lateinit var radiusPicker: Spinner
     private lateinit var destinationLabel: TextView
     private lateinit var trackingButton: Button
+    private lateinit var audioModePicker: Spinner
     private var destination: GeoPoint? = null
     private var destinationMarker: Marker? = null
     private var userMarker: Marker? = null
@@ -231,6 +232,31 @@ class MainActivity : Activity() {
         }
         destinationRow.addView(radiusPicker)
         root.addView(destinationRow)
+
+        val audioRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        audioRow.addView(TextView(this).apply {
+            text = "Son de l'alarme"
+            setPadding(0, 8, 8, 8)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        audioModePicker = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf("Haut-parleur du téléphone", "Écouteurs connectés seulement")
+            )
+            setSelection(getSharedPreferences(PREFERENCES, MODE_PRIVATE).getInt(KEY_AUDIO_MODE, 0))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit().putInt(KEY_AUDIO_MODE, position).apply()
+                }
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            }
+        }
+        audioRow.addView(audioModePicker)
+        root.addView(audioRow)
 
         trackingButton = Button(this).apply {
             text = "Démarrer l'alerte"
@@ -508,6 +534,7 @@ class MainActivity : Activity() {
             .putExtra(ProximityService.EXTRA_LATITUDE, point.latitude)
             .putExtra(ProximityService.EXTRA_LONGITUDE, point.longitude)
             .putExtra(ProximityService.EXTRA_RADIUS, radiusMeters)
+            .putExtra(ProximityService.EXTRA_HEADPHONES_ONLY, audioModePicker.selectedItemPosition == 1)
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
     }
 
@@ -546,6 +573,7 @@ class MainActivity : Activity() {
         private const val KEY_LATITUDE = "destination_latitude"
         private const val KEY_LONGITUDE = "destination_longitude"
         private const val KEY_TRACKING = "tracking"
+        private const val KEY_AUDIO_MODE = "audio_mode"
         private const val REQUEST_PERMISSIONS = 100
         private const val REQUEST_LOCATION_PERMISSION = 101
     }
