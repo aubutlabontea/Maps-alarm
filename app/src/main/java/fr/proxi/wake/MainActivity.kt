@@ -628,7 +628,7 @@ class MainActivity : Activity() {
                         "&lat=${it.latitude}&lon=${it.longitude}"
                     }.orEmpty()
                     val language = Locale.getDefault().language.take(2)
-                    val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=10$language$locationBias")
+                    val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=10&lang=$language$locationBias")
                     val connection = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"
                         connectTimeout = 12000
