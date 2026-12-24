@@ -253,8 +253,14 @@ class MainActivity : Activity() {
         return permissions.toTypedArray()
     }
 
-    private fun hasRequiredPermissions(): Boolean =
-        requiredPermissions().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    private fun hasRequiredPermissions(): Boolean {
+        val hasLocationPermission =
+            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasNotificationPermission = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        return hasLocationPermission && hasNotificationPermission
+    }
 
     private fun startTracking() {
         val point = destination ?: return
