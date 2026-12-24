@@ -71,6 +71,11 @@ class MainActivity : Activity() {
     private var userMarker: Marker? = null
     private val searchHandler = Handler(Looper.getMainLooper())
     private val searchResults = mutableListOf<SearchResult>()
+    private val suggestionCache = object : LinkedHashMap<String, List<SearchResult>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<SearchResult>>?): Boolean = size > 40
+    }
+    @Volatile private var latestSearchQuery: String = ""
+    private var lastPhotonRequestAt: Long = 0L
     private lateinit var suggestionAdapter: ArrayAdapter<String>
     private val searchExecutor = Executors.newSingleThreadExecutor()
     private var searchRunnable: Runnable? = null
@@ -477,16 +482,29 @@ class MainActivity : Activity() {
 
     private fun schedulePlaceSearch(query: String) {
         searchRunnable?.let(searchHandler::removeCallbacks)
-        if (query.trim().length < 2) {
+        val normalized = query.trim().lowercase(Locale.ROOT)
+        latestSearchQuery = normalized
+        if (normalized.length < 2) {
             searchResults.clear()
             searchStatus.text = "Saisissez au moins 2 caractères pour rechercher"
             suggestionsPopup?.dismiss()
             suggestionsPopup = null
             return
         }
+        val cached = suggestionCache[normalized]
+        if (cached != null) {
+            searchResults.clear()
+            searchResults.addAll(cached)
+            suggestionAdapter.clear()
+            suggestionAdapter.addAll(cached.map { it.label })
+            suggestionAdapter.notifyDataSetChanged()
+            searchStatus.text = cached.size.toString() + " suggestion(s) en cache"
+            if (cached.isNotEmpty() && addressInput.hasFocus()) showSuggestions(cached)
+            return
+        }
         searchStatus.text = "Recherche des adresses…"
         searchRunnable = Runnable { fetchPlaceSuggestions(query.trim()) }
-        searchHandler.postDelayed(searchRunnable!!, 350L)
+        searchHandler.postDelayed(searchRunnable!!, 1000L)
     }
 
     private fun showSuggestions(results: List<SearchResult>) {
@@ -545,6 +563,12 @@ class MainActivity : Activity() {
         searchExecutor.execute {
             var connection: HttpURLConnection? = null
             try {
+                val normalized = query.trim().lowercase(Locale.ROOT)
+                if (normalized != latestSearchQuery) return@execute
+                val waitMs = 1100L - (System.currentTimeMillis() - lastPhotonRequestAt)
+                if (waitMs > 0) Thread.sleep(waitMs)
+                if (normalized != latestSearchQuery) return@execute
+                lastPhotonRequestAt = System.currentTimeMillis()
                 val encoded = java.net.URLEncoder.encode(query, "UTF-8")
                 val nearby = currentUserPoint?.let { "&lat=${it.latitude}&lon=${it.longitude}" }.orEmpty()
                 val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=7$nearby")
@@ -575,6 +599,7 @@ class MainActivity : Activity() {
                 }
                 runOnUiThread {
                     if (addressInput.text.toString().trim() != query) return@runOnUiThread
+                    suggestionCache[query.lowercase(Locale.ROOT)] = found.toList()
                     searchResults.clear()
                     searchResults.addAll(found)
                     suggestionAdapter.clear()
@@ -597,8 +622,8 @@ class MainActivity : Activity() {
                         suggestionsPopup?.dismiss()
                         suggestionsPopup = null
                         val reason = exception.message?.take(90) ?: exception.javaClass.simpleName
-                        searchStatus.text = "Recherche impossible ($reason)"
-                        Toast.makeText(this, "Recherche impossible : $reason", Toast.LENGTH_LONG).show()
+                        searchStatus.text = "Photon indisponible ($reason). Utilisez la loupe pour la recherche manuelle."
+                        Toast.makeText(this, "Photon ne répond pas. Vous pouvez lancer une recherche manuelle avec la loupe.", Toast.LENGTH_LONG).show()
                     }
                 }
             } finally {
