@@ -45,6 +45,7 @@ class ProximityService : Service(), LocationListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> stopTracking()
+            ACTION_DISMISS -> dismissArrivalAlert()
             ACTION_START -> {
                 destinationLatitude = intent.getDoubleExtra(EXTRA_LATITUDE, Double.NaN)
                 destinationLongitude = intent.getDoubleExtra(EXTRA_LONGITUDE, Double.NaN)
@@ -157,6 +158,18 @@ class ProximityService : Service(), LocationListener {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setContentIntent(appPendingIntent())
+            .addAction(
+                Notification.Action.Builder(
+                    null,
+                    "Arrêter l'alarme",
+                    PendingIntent.getService(
+                        this,
+                        42,
+                        Intent(this, ProximityService::class.java).setAction(ACTION_DISMISS),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                ).build()
+            )
             .build()
         getSystemService(NotificationManager::class.java).notify(ALERT_NOTIFICATION_ID, notification)
         vibrate()
@@ -168,6 +181,21 @@ class ProximityService : Service(), LocationListener {
         stopForeground(STOP_FOREGROUND_REMOVE)
         playArrivalSound()
         if (alertPlayer == null) stopSelf()
+    }
+
+    private fun dismissArrivalAlert() {
+        alertPlayer?.stop()
+        alertPlayer?.release()
+        alertPlayer = null
+        val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+            (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(VIBRATOR_SERVICE) as Vibrator
+        }
+        vibrator.cancel()
+        getSystemService(NotificationManager::class.java).cancel(ALERT_NOTIFICATION_ID)
+        stopSelf()
     }
 
     private fun playArrivalSound() {
@@ -307,6 +335,7 @@ class ProximityService : Service(), LocationListener {
     companion object {
         const val ACTION_START = "fr.proxi.wake.action.START"
         const val ACTION_STOP = "fr.proxi.wake.action.STOP"
+        const val ACTION_DISMISS = "fr.proxi.wake.action.DISMISS"
         const val ACTION_TRACKING_STATE = "fr.proxi.wake.action.TRACKING_STATE"
         const val EXTRA_LATITUDE = "latitude"
         const val EXTRA_LONGITUDE = "longitude"
