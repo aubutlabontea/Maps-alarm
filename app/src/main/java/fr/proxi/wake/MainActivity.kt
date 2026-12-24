@@ -61,6 +61,7 @@ class MainActivity : Activity() {
     private var suggestionsPopup: PopupWindow? = null
     private lateinit var radiusPicker: Spinner
     private lateinit var destinationLabel: TextView
+    private lateinit var searchStatus: TextView
     private lateinit var trackingButton: Button
     private lateinit var audioModePicker: Spinner
     private var destination: GeoPoint? = null
@@ -255,6 +256,13 @@ class MainActivity : Activity() {
             setPadding(2, 12, 2, 10)
         }
         root.addView(instruction)
+        searchStatus = TextView(this).apply {
+            text = "Saisissez au moins 2 caractères pour rechercher"
+            textSize = 11f
+            setTextColor(Color.rgb(145, 153, 164))
+            setPadding(2, 0, 2, 6)
+        }
+        root.addView(searchStatus)
 
         map = MapView(this).apply {
             setTileSource(TileSourceFactory.MAPNIK)
@@ -471,10 +479,12 @@ class MainActivity : Activity() {
         searchRunnable?.let(searchHandler::removeCallbacks)
         if (query.trim().length < 2) {
             searchResults.clear()
+            searchStatus.text = "Saisissez au moins 2 caractères pour rechercher"
             suggestionsPopup?.dismiss()
             suggestionsPopup = null
             return
         }
+        searchStatus.text = "Recherche des adresses…"
         searchRunnable = Runnable { fetchPlaceSuggestions(query.trim()) }
         searchHandler.postDelayed(searchRunnable!!, 350L)
     }
@@ -564,7 +574,8 @@ class MainActivity : Activity() {
                     suggestionAdapter.clear()
                     suggestionAdapter.addAll(found.map { it.label })
                     suggestionAdapter.notifyDataSetChanged()
-                            if (found.isNotEmpty() && addressInput.hasFocus()) {
+                    searchStatus.text = if (found.isEmpty()) "Aucune suggestion reçue pour « $query »" else "${found.size} suggestion(s) trouvée(s)"
+                    if (found.isNotEmpty() && addressInput.hasFocus()) {
                         showSuggestions(found)
                     } else {
                         suggestionsPopup?.dismiss()
@@ -579,6 +590,7 @@ class MainActivity : Activity() {
                         suggestionAdapter.notifyDataSetChanged()
                         suggestionsPopup?.dismiss()
                         suggestionsPopup = null
+                        searchStatus.text = "Erreur de recherche : vérifiez Internet et réessayez"
                         Toast.makeText(this, "Suggestions indisponibles. Vérifiez votre connexion Internet.", Toast.LENGTH_SHORT).show()
                     }
                 }
