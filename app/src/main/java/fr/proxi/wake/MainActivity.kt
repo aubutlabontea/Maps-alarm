@@ -75,7 +75,7 @@ class MainActivity : Activity() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<SearchResult>>?): Boolean = size > 40
     }
     @Volatile private var latestSearchQuery: String = ""
-    private var lastPhotonRequestAt: Long = 0L
+    private var lastGeoapifyRequestAt: Long = 0L
     private lateinit var suggestionAdapter: ArrayAdapter<String>
     private val searchExecutor = Executors.newSingleThreadExecutor()
     private var searchRunnable: Runnable? = null
@@ -565,13 +565,23 @@ class MainActivity : Activity() {
             try {
                 val normalized = query.trim().lowercase(Locale.ROOT)
                 if (normalized != latestSearchQuery) return@execute
-                val waitMs = 1100L - (System.currentTimeMillis() - lastPhotonRequestAt)
+                val waitMs = 1100L - (System.currentTimeMillis() - lastGeoapifyRequestAt)
                 if (waitMs > 0) Thread.sleep(waitMs)
                 if (normalized != latestSearchQuery) return@execute
-                lastPhotonRequestAt = System.currentTimeMillis()
+                lastGeoapifyRequestAt = System.currentTimeMillis()
                 val encoded = java.net.URLEncoder.encode(query, "UTF-8")
-                val nearby = currentUserPoint?.let { "&lat=${it.latitude}&lon=${it.longitude}" }.orEmpty()
-                val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=7$nearby")
+                val apiKey = BuildConfig.GEOAPIFY_API_KEY
+                if (apiKey.isBlank()) {
+                    runOnUiThread {
+                        if (addressInput.text.toString().trim() == query) {
+                            searchStatus.text = "Clé Geoapify manquante. Configurez GEOAPIFY_API_KEY."
+                        }
+                    }
+                    return@execute
+                }
+                val nearby = currentUserPoint?.let { "&bias=proximity:${it.longitude},${it.latitude}" }.orEmpty()
+                val language = Locale.getDefault().language.take(2)
+                val url = URL("https://api.geoapify.com/v1/geocode/autocomplete?text=$encoded&limit=7&format=json&lang=$language$nearby&apiKey=${java.net.URLEncoder.encode(apiKey, \"UTF-8\")}")
                 connection = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 15000
@@ -584,18 +594,15 @@ class MainActivity : Activity() {
                     throw IOException("HTTP $responseCode")
                 }
                 val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                val features = json.optJSONArray("features") ?: throw IOException("Réponse Photon invalide")
+                val features = json.optJSONArray("results") ?: throw IOException("Réponse Geoapify invalide")
                 val found = mutableListOf<SearchResult>()
                 for (i in 0 until features.length()) {
-                    val feature = features.optJSONObject(i) ?: continue
-                    val props = feature.optJSONObject("properties") ?: continue
-                    val geometry = feature.optJSONObject("geometry") ?: continue
-                    val coords = geometry.optJSONArray("coordinates") ?: continue
-                    if (coords.length() < 2) continue
-                    val name = props.optString("name").takeIf { it.isNotBlank() } ?: continue
-                    val parts = listOf(name, props.optString("street"), props.optString("housenumber"), props.optString("city"), props.optString("state"), props.optString("country"))
-                        .filter { it.isNotBlank() }.distinct()
-                    found.add(SearchResult(parts.joinToString(", "), GeoPoint(coords.getDouble(1), coords.getDouble(0))))
+                    val result = features.optJSONObject(i) ?: continue
+                    val lat = result.optDouble("lat", Double.NaN)
+                    val lon = result.optDouble("lon", Double.NaN)
+                    if (!lat.isFinite() || !lon.isFinite()) continue
+                    val label = result.optString("formatted").takeIf { it.isNotBlank() } ?: continue
+                    found.add(SearchResult(label, GeoPoint(lat, lon)))
                 }
                 runOnUiThread {
                     if (addressInput.text.toString().trim() != query) return@runOnUiThread
@@ -622,8 +629,8 @@ class MainActivity : Activity() {
                         suggestionsPopup?.dismiss()
                         suggestionsPopup = null
                         val reason = exception.message?.take(90) ?: exception.javaClass.simpleName
-                        searchStatus.text = "Photon indisponible ($reason). Utilisez la loupe pour la recherche manuelle."
-                        Toast.makeText(this, "Photon ne répond pas. Vous pouvez lancer une recherche manuelle avec la loupe.", Toast.LENGTH_LONG).show()
+                        searchStatus.text = "Geoapify indisponible ($reason). Utilisez la loupe pour la recherche manuelle."
+                        Toast.makeText(this, "Geoapify ne répond pas. Vous pouvez lancer une recherche manuelle avec la loupe.", Toast.LENGTH_LONG).show()
                     }
                 }
             } finally {
