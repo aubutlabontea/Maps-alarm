@@ -561,83 +561,129 @@ class MainActivity : Activity() {
 
     private fun fetchPlaceSuggestions(query: String) {
         searchExecutor.execute {
-            var connection: HttpURLConnection? = null
-            try {
-                val normalized = query.trim().lowercase(Locale.ROOT)
-                if (normalized != latestSearchQuery) return@execute
-                val waitMs = 1100L - (System.currentTimeMillis() - lastGeoapifyRequestAt)
-                if (waitMs > 0) Thread.sleep(waitMs)
-                if (normalized != latestSearchQuery) return@execute
-                lastGeoapifyRequestAt = System.currentTimeMillis()
-                val encoded = java.net.URLEncoder.encode(query, "UTF-8")
-                val apiKey = BuildConfig.GEOAPIFY_API_KEY
-                if (apiKey.isBlank()) {
-                    runOnUiThread {
-                        if (addressInput.text.toString().trim() == query) {
-                            searchStatus.text = "Clé Geoapify manquante. Configurez GEOAPIFY_API_KEY."
+            val normalized = query.trim().lowercase(Locale.ROOT)
+            if (normalized != latestSearchQuery) return@execute
+            val waitMs = 1100L - (System.currentTimeMillis() - lastGeoapifyRequestAt)
+            if (waitMs > 0) Thread.sleep(waitMs)
+            if (normalized != latestSearchQuery) return@execute
+            lastGeoapifyRequestAt = System.currentTimeMillis()
+
+            val apiKey = BuildConfig.GEOAPIFY_API_KEY
+            var usedPhotonFallback = false
+            var found: List<SearchResult> = emptyList()
+            var failureReason: String? = null
+
+            if (apiKey.isNotBlank()) {
+                try {
+                    val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+                    val encodedKey = java.net.URLEncoder.encode(apiKey, "UTF-8")
+                    val language = Locale.getDefault().language.take(2)
+                    // Prefer places within 50 km of the user, while keeping results in Canada.
+                    val nearbyBias = currentUserPoint?.let {
+                        "&bias=circle:${it.longitude},${it.latitude},50000"
+                    }.orEmpty()
+                    val url = URL(
+                        "https://api.geoapify.com/v1/geocode/autocomplete?text=$encoded&limit=10&format=json&lang=$language$nearbyBias&filter=countrycode:ca&apiKey=$encodedKey"
+                    )
+                    val connection = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 12000
+                        readTimeout = 12000
+                        setRequestProperty("User-Agent", "ProxiWake/1.0")
+                        setRequestProperty("Accept", "application/json")
+                    }
+                    try {
+                        val responseCode = connection.responseCode
+                        if (responseCode !in 200..299) {
+                            val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }
+                            throw IOException("Geoapify HTTP $responseCode ${detail?.take(120).orEmpty()}")
                         }
+                        val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                        val results = json.optJSONArray("results") ?: throw IOException("Réponse Geoapify invalide")
+                        val parsed = mutableListOf<SearchResult>()
+                        for (i in 0 until results.length()) {
+                            val item = results.optJSONObject(i) ?: continue
+                            val lat = item.optDouble("lat", Double.NaN)
+                            val lon = item.optDouble("lon", Double.NaN)
+                            if (!lat.isFinite() || !lon.isFinite()) continue
+                            val label = item.optString("formatted").takeIf { it.isNotBlank() } ?: continue
+                            parsed.add(SearchResult(label, GeoPoint(lat, lon)))
+                        }
+                        found = parsed
+                    } finally {
+                        connection.disconnect()
                     }
-                    return@execute
+                } catch (exception: Exception) {
+                    failureReason = exception.message ?: exception.javaClass.simpleName
                 }
-                val nearby = currentUserPoint?.let { "&bias=proximity:${it.longitude},${it.latitude}" }.orEmpty()
-                // ProxiWake is initially targeted at Canada: exclude unrelated worldwide matches.
-                val countryFilter = "&filter=countrycode:ca"
-                val language = Locale.getDefault().language.take(2)
-                val encodedKey = java.net.URLEncoder.encode(apiKey, "UTF-8")
-                val url = URL("https://api.geoapify.com/v1/geocode/autocomplete?text=$encoded&limit=7&format=json&lang=$language$nearby$countryFilter&apiKey=$encodedKey")
-                connection = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 15000
-                    readTimeout = 15000
-                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) ProxiWake/1.0")
-                    setRequestProperty("Accept", "application/json")
-                }
-                val responseCode = connection.responseCode
-                if (responseCode !in 200..299) {
-                    throw IOException("HTTP $responseCode")
-                }
-                val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                val features = json.optJSONArray("results") ?: throw IOException("Réponse Geoapify invalide")
-                val found = mutableListOf<SearchResult>()
-                for (i in 0 until features.length()) {
-                    val result = features.optJSONObject(i) ?: continue
-                    val lat = result.optDouble("lat", Double.NaN)
-                    val lon = result.optDouble("lon", Double.NaN)
-                    if (!lat.isFinite() || !lon.isFinite()) continue
-                    val label = result.optString("formatted").takeIf { it.isNotBlank() } ?: continue
-                    found.add(SearchResult(label, GeoPoint(lat, lon)))
-                }
-                runOnUiThread {
-                    if (addressInput.text.toString().trim() != query) return@runOnUiThread
-                    suggestionCache[query.lowercase(Locale.ROOT)] = found.toList()
-                    searchResults.clear()
-                    searchResults.addAll(found)
-                    suggestionAdapter.clear()
-                    suggestionAdapter.addAll(found.map { it.label })
-                    suggestionAdapter.notifyDataSetChanged()
-                    searchStatus.text = if (found.isEmpty()) "Aucune suggestion reçue pour « $query »" else "${found.size} suggestion(s) trouvée(s)"
-                    if (found.isNotEmpty() && addressInput.hasFocus()) {
-                        showSuggestions(found)
-                    } else {
-                        suggestionsPopup?.dismiss()
-                        suggestionsPopup = null
+            } else {
+                failureReason = "Clé Geoapify manquante"
+            }
+
+            // Photon is a backup when Geoapify is unavailable, quota-limited, or returns no matches.
+            if (found.isEmpty()) {
+                try {
+                    val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+                    val locationBias = currentUserPoint?.let {
+                        "&lat=${it.latitude}&lon=${it.longitude}"
+                    }.orEmpty()
+                    val language = Locale.getDefault().language.take(2)
+                    val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=10$language$locationBias")
+                    val connection = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 12000
+                        readTimeout = 12000
+                        setRequestProperty("User-Agent", "ProxiWake/1.0")
+                        setRequestProperty("Accept", "application/json")
                     }
-                }
-            } catch (exception: Exception) {
-                runOnUiThread {
-                    if (addressInput.text.toString().trim() == query) {
-                        searchResults.clear()
-                        suggestionAdapter.clear()
-                        suggestionAdapter.notifyDataSetChanged()
-                        suggestionsPopup?.dismiss()
-                        suggestionsPopup = null
-                        val reason = exception.message?.take(90) ?: exception.javaClass.simpleName
-                        searchStatus.text = "Geoapify indisponible ($reason). Utilisez la loupe pour la recherche manuelle."
-                        Toast.makeText(this, "Geoapify ne répond pas. Vous pouvez lancer une recherche manuelle avec la loupe.", Toast.LENGTH_LONG).show()
+                    try {
+                        val responseCode = connection.responseCode
+                        if (responseCode !in 200..299) throw IOException("Photon HTTP $responseCode")
+                        val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                        val features = json.optJSONArray("features") ?: throw IOException("Réponse Photon invalide")
+                        val parsed = mutableListOf<SearchResult>()
+                        for (i in 0 until features.length()) {
+                            val feature = features.optJSONObject(i) ?: continue
+                            val props = feature.optJSONObject("properties") ?: continue
+                            val country = props.optString("country")
+                            if (country.isNotBlank() && !country.equals("Canada", ignoreCase = true)) continue
+                            val geometry = feature.optJSONObject("geometry") ?: continue
+                            val coords = geometry.optJSONArray("coordinates") ?: continue
+                            if (coords.length() < 2) continue
+                            val name = props.optString("name").takeIf { it.isNotBlank() } ?: continue
+                            val label = listOf(name, props.optString("street"), props.optString("housenumber"), props.optString("city"), props.optString("state"), country)
+                                .filter { it.isNotBlank() }.distinct().joinToString(", ")
+                            parsed.add(SearchResult(label, GeoPoint(coords.getDouble(1), coords.getDouble(0))))
+                        }
+                        found = parsed
+                        usedPhotonFallback = true
+                    } finally {
+                        connection.disconnect()
                     }
+                } catch (exception: Exception) {
+                    if (failureReason == null) failureReason = exception.message ?: exception.javaClass.simpleName
                 }
-            } finally {
-                connection?.disconnect()
+            }
+
+            runOnUiThread {
+                if (addressInput.text.toString().trim() != query) return@runOnUiThread
+                suggestionCache[query.lowercase(Locale.ROOT)] = found.toList()
+                searchResults.clear()
+                searchResults.addAll(found)
+                suggestionAdapter.clear()
+                suggestionAdapter.addAll(found.map { it.label })
+                suggestionAdapter.notifyDataSetChanged()
+                searchStatus.text = when {
+                    found.isEmpty() -> "Aucune suggestion trouvée. Essayez une recherche plus précise."
+                    usedPhotonFallback -> "${found.size} suggestion(s) trouvée(s) (service de secours Photon)"
+                    else -> "${found.size} suggestion(s) près de votre position"
+                }
+                if (found.isNotEmpty() && addressInput.hasFocus()) {
+                    showSuggestions(found)
+                } else {
+                    suggestionsPopup?.dismiss()
+                    suggestionsPopup = null
+                }
             }
         }
     }
