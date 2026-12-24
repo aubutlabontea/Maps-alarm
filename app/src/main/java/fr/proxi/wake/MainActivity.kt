@@ -549,12 +549,18 @@ class MainActivity : Activity() {
                 val nearby = currentUserPoint?.let { "&lat=${it.latitude}&lon=${it.longitude}" }.orEmpty()
                 val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=7$nearby")
                 connection = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 7000
-                    readTimeout = 7000
-                    setRequestProperty("User-Agent", "ProxiWake/1.0 (Android app)")
+                    requestMethod = "GET"
+                    connectTimeout = 15000
+                    readTimeout = 15000
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) ProxiWake/1.0")
+                    setRequestProperty("Accept", "application/json")
+                }
+                val responseCode = connection.responseCode
+                if (responseCode !in 200..299) {
+                    throw IOException("HTTP $responseCode")
                 }
                 val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                val features = json.optJSONArray("features") ?: return@execute
+                val features = json.optJSONArray("features") ?: throw IOException("Réponse Photon invalide")
                 val found = mutableListOf<SearchResult>()
                 for (i in 0 until features.length()) {
                     val feature = features.optJSONObject(i) ?: continue
@@ -590,8 +596,9 @@ class MainActivity : Activity() {
                         suggestionAdapter.notifyDataSetChanged()
                         suggestionsPopup?.dismiss()
                         suggestionsPopup = null
-                        searchStatus.text = "Erreur de recherche : vérifiez Internet et réessayez"
-                        Toast.makeText(this, "Suggestions indisponibles. Vérifiez votre connexion Internet.", Toast.LENGTH_SHORT).show()
+                        val reason = exception.message?.take(90) ?: exception.javaClass.simpleName
+                        searchStatus.text = "Recherche impossible ($reason)"
+                        Toast.makeText(this, "Recherche impossible : $reason", Toast.LENGTH_LONG).show()
                     }
                 }
             } finally {
