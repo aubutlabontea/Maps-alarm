@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -20,13 +21,14 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.content.Context
 
 class ProximityService : Service(), LocationListener {
     private lateinit var locationManager: LocationManager
     private var destinationLatitude = 0.0
     private var destinationLongitude = 0.0
     private var radiusMeters = 2_000
+    private var trackingProviders = emptySet<String>()
+    private var alertTriggered = false
 
     override fun onCreate() {
         super.onCreate()
@@ -40,11 +42,14 @@ class ProximityService : Service(), LocationListener {
             ACTION_START -> {
                 destinationLatitude = intent.getDoubleExtra(EXTRA_LATITUDE, Double.NaN)
                 destinationLongitude = intent.getDoubleExtra(EXTRA_LONGITUDE, Double.NaN)
-                radiusMeters = intent.getIntExtra(EXTRA_RADIUS, 2_000)
-                if (destinationLatitude.isNaN() || destinationLongitude.isNaN()) {
+                radiusMeters = intent.getIntExtra(EXTRA_RADIUS, 2_000).coerceIn(100, 100_000)
+                if (destinationLatitude.isNaN() || destinationLongitude.isNaN() ||
+                    destinationLatitude !in -90.0..90.0 || destinationLongitude !in -180.0..180.0
+                ) {
                     stopTracking()
                     return START_NOT_STICKY
                 }
+                alertTriggered = false
                 beginTracking()
             }
         }
@@ -58,29 +63,42 @@ class ProximityService : Service(), LocationListener {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-        broadcastTrackingState(true)
+
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
             checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
         ) {
             stopTracking()
             return
         }
+
         try {
-            locationManager.requestLocationUpdates(
-                LocationManager.GPS_PROVIDER,
-                LOCATION_INTERVAL_MS,
-                MIN_DISTANCE_METERS,
-                this,
-                Looper.getMainLooper()
-            )
-            if (locationManager.getProvider(LocationManager.NETWORK_PROVIDER) != null) {
+            val enabledProviders = locationManager.getProviders(true)
+                .filter { it == LocationManager.GPS_PROVIDER || it == LocationManager.NETWORK_PROVIDER }
+                .toSet()
+            if (enabledProviders.isEmpty()) {
+                updateTrackingNotification("Activez la localisation de votre téléphone pour commencer.")
+                stopTracking()
+                return
+            }
+
+            trackingProviders = enabledProviders
+            enabledProviders.forEach { provider ->
                 locationManager.requestLocationUpdates(
-                    LocationManager.NETWORK_PROVIDER,
+                    provider,
                     LOCATION_INTERVAL_MS,
                     MIN_DISTANCE_METERS,
                     this,
                     Looper.getMainLooper()
                 )
+            }
+            broadcastTrackingState(true)
+
+            val now = System.currentTimeMillis()
+            enabledProviders.forEach { provider ->
+                val lastKnown = locationManager.getLastKnownLocation(provider)
+                if (lastKnown != null && now - lastKnown.time <= MAX_CACHED_LOCATION_AGE_MS) {
+                    onLocationChanged(lastKnown)
+                }
             }
         } catch (exception: SecurityException) {
             stopTracking()
@@ -90,6 +108,7 @@ class ProximityService : Service(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
+        if (alertTriggered) return
         val results = FloatArray(1)
         Location.distanceBetween(
             location.latitude,
@@ -100,11 +119,11 @@ class ProximityService : Service(), LocationListener {
         )
         val remainingMeters = results[0]
         if (remainingMeters <= radiusMeters) {
+            alertTriggered = true
             triggerArrivalAlert()
             return
         }
-        val notificationManager = getSystemService(NotificationManager::class.java)
-        notificationManager.notify(NOTIFICATION_ID, buildTrackingNotification(remainingMeters))
+        updateTrackingNotification("Distance restante : ${formatDistance(remainingMeters.toInt())}")
     }
 
     @Deprecated("Deprecated in Android API")
@@ -112,7 +131,15 @@ class ProximityService : Service(), LocationListener {
 
     override fun onProviderEnabled(provider: String) = Unit
 
-    override fun onProviderDisabled(provider: String) = Unit
+    override fun onProviderDisabled(provider: String) {
+        if (provider in trackingProviders) {
+            val stillEnabled = trackingProviders.any { locationManager.isProviderEnabled(it) }
+            if (!stillEnabled) {
+                updateTrackingNotification("Localisation désactivée. Réactivez-la pour reprendre le suivi.")
+                stopTracking()
+            }
+        }
+    }
 
     private fun triggerArrivalAlert() {
         val notification = Notification.Builder(this, ALERT_CHANNEL_ID)
@@ -129,20 +156,20 @@ class ProximityService : Service(), LocationListener {
         stopTracking()
     }
 
-    private fun buildTrackingNotification(remainingMeters: Float? = null): Notification {
-        val text = if (remainingMeters == null) {
-            "Alerte à ${formatDistance(radiusMeters)} de la destination"
-        } else {
-            "Distance restante : ${formatDistance(remainingMeters.toInt())}"
-        }
-        return Notification.Builder(this, TRACKING_CHANNEL_ID)
+    private fun buildTrackingNotification(message: String = "Alerte à ${formatDistance(radiusMeters)} de la destination"): Notification =
+        Notification.Builder(this, TRACKING_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentTitle("ProxiWake est actif")
-            .setContentText(text)
+            .setContentText(message)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(appPendingIntent())
             .build()
+
+    private fun updateTrackingNotification(message: String) {
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION_ID, buildTrackingNotification(message))
     }
 
     private fun appPendingIntent(): PendingIntent {
@@ -163,10 +190,10 @@ class ProximityService : Service(), LocationListener {
             getSystemService(VIBRATOR_SERVICE) as Vibrator
         }
         if (Build.VERSION.SDK_INT >= 26) {
-            vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 400, 700, 400, 1200), -1))
+            vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 400, 700, 400, 1_200), -1))
         } else {
             @Suppress("DEPRECATION")
-            vibrator.vibrate(longArrayOf(0, 700, 400, 700, 400, 1200), -1)
+            vibrator.vibrate(longArrayOf(0, 700, 400, 700, 400, 1_200), -1)
         }
     }
 
@@ -177,7 +204,9 @@ class ProximityService : Service(), LocationListener {
             TRACKING_CHANNEL_ID,
             "Suivi de destination",
             NotificationManager.IMPORTANCE_LOW
-        )
+        ).apply {
+            description = "Indique que ProxiWake surveille votre distance à la destination."
+        }
         val alertChannel = NotificationChannel(
             ALERT_CHANNEL_ID,
             "Alerte de proximité",
@@ -185,7 +214,7 @@ class ProximityService : Service(), LocationListener {
         ).apply {
             description = "Alerte sonore lorsque vous approchez de votre destination"
             enableVibration(true)
-            vibrationPattern = longArrayOf(0, 700, 400, 700, 400, 1200)
+            vibrationPattern = longArrayOf(0, 700, 400, 700, 400, 1_200)
             setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), Notification.AUDIO_ATTRIBUTES_DEFAULT)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
@@ -195,6 +224,7 @@ class ProximityService : Service(), LocationListener {
 
     private fun stopTracking() {
         if (::locationManager.isInitialized) locationManager.removeUpdates(this)
+        trackingProviders = emptySet()
         broadcastTrackingState(false)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -230,5 +260,6 @@ class ProximityService : Service(), LocationListener {
         private const val ALERT_NOTIFICATION_ID = 2
         private const val LOCATION_INTERVAL_MS = 5_000L
         private const val MIN_DISTANCE_METERS = 10f
+        private const val MAX_CACHED_LOCATION_AGE_MS = 2 * 60 * 1_000L
     }
 }
