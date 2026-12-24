@@ -175,8 +175,6 @@ class MainActivity : Activity() {
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             threshold = 1
             imeOptions = EditorInfo.IME_ACTION_SEARCH
-            setDropDownHeight((280 * resources.displayMetrics.density).toInt())
-            setDropDownWidth(LinearLayout.LayoutParams.MATCH_PARENT)
             setBackgroundColor(Color.TRANSPARENT)
             setPadding(4, 0, 4, 0)
             suggestionAdapter = object : ArrayAdapter<String>(
@@ -199,7 +197,6 @@ class MainActivity : Activity() {
                 }
                 override fun getFilter(): Filter = showAllFilter
             }
-            setAdapter(suggestionAdapter)
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                     hideKeyboard()
@@ -214,16 +211,6 @@ class MainActivity : Activity() {
                 }
                 override fun afterTextChanged(s: Editable?) = Unit
             })
-            setOnItemClickListener { _, _, position, _ ->
-                searchResults.getOrNull(position)?.let { result ->
-                    hideKeyboard()
-                    addressInput.clearFocus()
-                    setDestination(result.point)
-                    map.controller.animateTo(result.point)
-                    map.controller.setZoom(16.0)
-                    dismissDropDown()
-                }
-            }
         }
         searchShell.addView(addressInput, LinearLayout.LayoutParams(0, 62, 1f))
         searchShell.addView(object : View(this) {
@@ -298,7 +285,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         destinationLabel = TextView(this).apply {
-            text = "Aucune destination"
+            text = "Aucune destination sélectionnée"
             textSize = 14f
             setTextColor(Color.rgb(245, 247, 250))
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -361,6 +348,22 @@ class MainActivity : Activity() {
             setOnClickListener { toggleTracking() }
         }
         root.addView(trackingButton)
+        // Reserved space for a future non-intrusive AdMob banner.
+        val adPlaceholder = TextView(this).apply {
+            text = "Espace publicitaire"
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(105, 116, 126))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(17, 20, 24))
+                cornerRadius = 10f
+                setStroke(1, Color.rgb(38, 44, 50))
+            }
+        }
+        val adHeight = (48 * resources.displayMetrics.density).toInt()
+        root.addView(adPlaceholder, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, adHeight
+        ).apply { topMargin = (6 * resources.displayMetrics.density).toInt() })
         val attribution = TextView(this).apply {
             text = "Carte © OpenStreetMap contributors"
             textSize = 10f
@@ -817,7 +820,7 @@ class MainActivity : Activity() {
         }
         map.overlays.add(destinationMarker)
         map.invalidate()
-        destinationLabel.text = String.format(Locale.getDefault(), "%.5f, %.5f", point.latitude, point.longitude)
+        destinationLabel.text = "Destination sélectionnée"
         trackingButton.isEnabled = true
         getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
             .putString(KEY_LATITUDE, point.latitude.toString())
