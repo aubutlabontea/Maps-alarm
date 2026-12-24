@@ -64,6 +64,7 @@ class MainActivity : Activity() {
     private val searchExecutor = Executors.newSingleThreadExecutor()
     private var searchRunnable: Runnable? = null
     private var locationListener: LocationListener? = null
+    private var currentUserPoint: GeoPoint? = null
     private val geocoderExecutor = Executors.newSingleThreadExecutor()
     private var pendingStart = false
 
@@ -325,6 +326,7 @@ class MainActivity : Activity() {
 
     private fun showUserLocation(location: Location) {
         val point = GeoPoint(location.latitude, location.longitude)
+        currentUserPoint = point
         if (userMarker == null) {
             userMarker = Marker(map).apply {
                 title = "Votre position"
@@ -391,7 +393,8 @@ class MainActivity : Activity() {
             var connection: HttpURLConnection? = null
             try {
                 val encoded = java.net.URLEncoder.encode(query, "UTF-8")
-                val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=7")
+                val nearby = currentUserPoint?.let { "&lat=${it.latitude}&lon=${it.longitude}" }.orEmpty()
+                val url = URL("https://photon.komoot.io/api/?q=$encoded&limit=7$nearby")
                 connection = (url.openConnection() as HttpURLConnection).apply {
                     connectTimeout = 7000
                     readTimeout = 7000
