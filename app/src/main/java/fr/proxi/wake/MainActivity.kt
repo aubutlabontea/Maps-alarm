@@ -57,6 +57,8 @@ class MainActivity : Activity() {
     private lateinit var map: MapView
     private lateinit var locationManager: LocationManager
     private lateinit var addressInput: AutoCompleteTextView
+    private lateinit var searchAnchor: View
+    private var suggestionsPopup: PopupWindow? = null
     private lateinit var radiusPicker: Spinner
     private lateinit var destinationLabel: TextView
     private lateinit var trackingButton: Button
@@ -241,6 +243,7 @@ class MainActivity : Activity() {
             contentDescription = "Rechercher"
             setOnClickListener { hideKeyboard(); searchAddress() }
         }, LinearLayout.LayoutParams((46 * resources.displayMetrics.density).toInt(), (58 * resources.displayMetrics.density).toInt()))
+        searchAnchor = searchShell
         searchRow.addView(searchShell, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 66))
         root.addView(searchRow)
 
@@ -468,10 +471,64 @@ class MainActivity : Activity() {
         searchRunnable?.let(searchHandler::removeCallbacks)
         if (query.trim().length < 2) {
             searchResults.clear()
+            suggestionsPopup?.dismiss()
+            suggestionsPopup = null
             return
         }
         searchRunnable = Runnable { fetchPlaceSuggestions(query.trim()) }
-        searchHandler.postDelayed(searchRunnable!!, 450L)
+        searchHandler.postDelayed(searchRunnable!!, 350L)
+    }
+
+    private fun showSuggestions(results: List<SearchResult>) {
+        suggestionsPopup?.dismiss()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 4, 0, 4)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(30, 34, 39))
+                cornerRadius = 14f
+                setStroke(1, Color.rgb(65, 75, 82))
+            }
+        }
+        results.take(7).forEach { result ->
+            val item = TextView(this).apply {
+                text = result.label
+                textSize = 15f
+                setTextColor(Color.rgb(245, 247, 250))
+                setPadding(18, 14, 18, 14)
+                setOnClickListener {
+                    suggestionsPopup?.dismiss()
+                    suggestionsPopup = null
+                    hideKeyboard()
+                    addressInput.setText(result.label)
+                    addressInput.clearFocus()
+                    setDestination(result.point)
+                    map.controller.animateTo(result.point)
+                    map.controller.setZoom(16.0)
+                }
+            }
+            panel.addView(item, LinearLayout.LayoutParams(-1, -2))
+            if (result != results.last()) {
+                panel.addView(View(this).apply {
+                    setBackgroundColor(Color.rgb(55, 61, 68))
+                }, LinearLayout.LayoutParams(-1, 1))
+            }
+        }
+        suggestionsPopup = PopupWindow(
+            panel,
+            searchAnchor.width.coerceAtLeast((280 * resources.displayMetrics.density).toInt()),
+            -2,
+            false
+        ).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(GradientDrawable().apply { setColor(Color.TRANSPARENT) })
+            elevation = 12f * resources.displayMetrics.density
+        }
+        searchAnchor.post {
+            if (addressInput.hasFocus() && !isFinishing) {
+                suggestionsPopup?.showAsDropDown(searchAnchor, 0, 4)
+            }
+        }
     }
 
     private fun fetchPlaceSuggestions(query: String) {
@@ -507,13 +564,11 @@ class MainActivity : Activity() {
                     suggestionAdapter.clear()
                     suggestionAdapter.addAll(found.map { it.label })
                     suggestionAdapter.notifyDataSetChanged()
-                    if (found.isNotEmpty() && addressInput.hasFocus()) {
-                        addressInput.post {
-                            addressInput.requestFocus()
-                            addressInput.showDropDown()
-                        }
-                    } else if (found.isEmpty() && addressInput.hasFocus()) {
-                        addressInput.dismissDropDown()
+                            if (found.isNotEmpty() && addressInput.hasFocus()) {
+                        showSuggestions(found)
+                    } else {
+                        suggestionsPopup?.dismiss()
+                        suggestionsPopup = null
                     }
                 }
             } catch (exception: Exception) {
@@ -522,6 +577,8 @@ class MainActivity : Activity() {
                         searchResults.clear()
                         suggestionAdapter.clear()
                         suggestionAdapter.notifyDataSetChanged()
+                        suggestionsPopup?.dismiss()
+                        suggestionsPopup = null
                         Toast.makeText(this, "Suggestions indisponibles. Vérifiez votre connexion Internet.", Toast.LENGTH_SHORT).show()
                     }
                 }
