@@ -32,6 +32,7 @@ import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.PopupWindow
 import android.text.Editable
 import android.text.TextWatcher
 import android.os.Handler
@@ -60,6 +61,8 @@ class MainActivity : Activity() {
     private lateinit var audioModePicker: Spinner
     private var destination: GeoPoint? = null
     private var destinationMarker: Marker? = null
+    private var previewMarker: Marker? = null
+    private var destinationPopup: PopupWindow? = null
     private var userMarker: Marker? = null
     private val searchHandler = Handler(Looper.getMainLooper())
     private val searchResults = mutableListOf<SearchResult>()
@@ -155,11 +158,11 @@ class MainActivity : Activity() {
         addressInput = AutoCompleteTextView(this).apply {
             hint = "Rechercher un lieu ou une adresse"
             setSingleLine(true)
-            textSize = 15f
+            textSize = 17f
             setTextColor(Color.rgb(245, 247, 250))
             setHintTextColor(Color.rgb(145, 153, 164))
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            threshold = 2
+            threshold = 1
             setBackgroundColor(Color.TRANSPARENT)
             setPadding(4, 0, 4, 0)
             setAdapter(ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, mutableListOf<String>()))
@@ -181,7 +184,7 @@ class MainActivity : Activity() {
                 }
             }
         }
-        searchShell.addView(addressInput, LinearLayout.LayoutParams(0, 52, 1f))
+        searchShell.addView(addressInput, LinearLayout.LayoutParams(0, 62, 1f))
         searchShell.addView(TextView(this).apply {
             text = "⌕"
             textSize = 27f
@@ -190,7 +193,7 @@ class MainActivity : Activity() {
             setPadding(8, 0, 8, 0)
             setOnClickListener { searchAddress() }
         })
-        searchRow.addView(searchShell, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 54))
+        searchRow.addView(searchShell, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 66))
         root.addView(searchRow)
 
         val instruction = TextView(this).apply {
@@ -212,12 +215,12 @@ class MainActivity : Activity() {
             controller.setCenter(GeoPoint(56.0, -96.0))
             overlays.add(MapEventsOverlay(this@MainActivity, object : MapEventsReceiver {
                 override fun singleTapConfirmedHelper(point: GeoPoint): Boolean {
-                    confirmDestination(point)
+                    showDestinationPreview(point)
                     return true
                 }
 
                 override fun longPressHelper(point: GeoPoint): Boolean {
-                    setDestination(point)
+                    showDestinationPreview(point)
                     return true
                 }
             }))
@@ -505,13 +508,82 @@ class MainActivity : Activity() {
             .hideSoftInputFromWindow(addressInput.windowToken, 0)
     }
 
-    private fun confirmDestination(point: GeoPoint) {
-        AlertDialog.Builder(this)
-            .setTitle("Définir une nouvelle position ?")
-            .setMessage("Voulez-vous choisir cet endroit comme destination ?")
-            .setNegativeButton("Annuler", null)
-            .setPositiveButton("Définir") { _, _ -> setDestination(point) }
-            .show()
+    private fun showDestinationPreview(point: GeoPoint) {
+        destinationPopup?.dismiss()
+        previewMarker?.let(map.overlays::remove)
+        previewMarker = Marker(map).apply {
+            position = point
+            title = "Nouvelle position"
+            icon = makePreviewIcon()
+            alpha = 0.48f
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+        }
+        map.overlays.add(previewMarker)
+        map.invalidate()
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(14, 10, 14, 10)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(27, 33, 30))
+                cornerRadius = 16f
+                setStroke(1, Color.rgb(65, 190, 125))
+            }
+        }
+        content.addView(TextView(this).apply {
+            text = "Définir cette position ?"
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        })
+        content.addView(Button(this).apply {
+            text = "Confirmer"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(49, 143, 112))
+                cornerRadius = 12f
+            }
+            setOnClickListener {
+                destinationPopup?.dismiss()
+                destinationPopup = null
+                previewMarker?.let(map.overlays::remove)
+                previewMarker = null
+                setDestination(point)
+            }
+        })
+        destinationPopup = PopupWindow(content, (190 * resources.displayMetrics.density).toInt(), -2, true).apply {
+            isOutsideTouchable = true
+            setOnDismissListener {
+                previewMarker?.let(map.overlays::remove)
+                previewMarker = null
+                map.invalidate()
+            }
+        }
+        map.post {
+            val screen = map.projection.toPixels(point, null)
+            val popupWidth = (190 * resources.displayMetrics.density).toInt()
+            val x = (screen.x - popupWidth / 2).coerceIn(0, (map.width - popupWidth).coerceAtLeast(0))
+            val y = (screen.y - (100 * resources.displayMetrics.density).toInt()).coerceAtLeast(0)
+            destinationPopup?.showAtLocation(map, Gravity.TOP or Gravity.START, map.left + x, map.top + y)
+        }
+    }
+
+    private fun makePreviewIcon(): BitmapDrawable {
+        val size = (48 * resources.displayMetrics.density).toInt().coerceAtLeast(48)
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val center = size / 2f
+        paint.color = Color.WHITE
+        canvas.drawCircle(center, center, center * 0.48f, paint)
+        paint.color = Color.rgb(49, 143, 112)
+        canvas.drawCircle(center, center, center * 0.34f, paint)
+        paint.color = Color.WHITE
+        canvas.drawCircle(center, center, center * 0.12f, paint)
+        return BitmapDrawable(resources, bitmap)
     }
 
     private fun setDestination(point: GeoPoint) {
