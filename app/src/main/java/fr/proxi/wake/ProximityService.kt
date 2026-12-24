@@ -159,9 +159,15 @@ class ProximityService : Service(), LocationListener {
             .setContentIntent(appPendingIntent())
             .build()
         getSystemService(NotificationManager::class.java).notify(ALERT_NOTIFICATION_ID, notification)
-        playArrivalSound()
         vibrate()
-        stopTracking()
+        // Stop location updates without releasing the player: the alert must finish
+        // even after the proximity tracking has stopped.
+        if (::locationManager.isInitialized) locationManager.removeUpdates(this)
+        trackingProviders = emptySet()
+        broadcastTrackingState(false)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        playArrivalSound()
+        if (alertPlayer == null) stopSelf()
     }
 
     private fun playArrivalSound() {
@@ -190,9 +196,11 @@ class ProximityService : Service(), LocationListener {
                 )
                 setDataSource(this@ProximityService, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
                 setPreferredDevice(preferredDevice)
+                setVolume(0.72f, 0.72f)
                 setOnCompletionListener { player ->
                     player.release()
                     if (alertPlayer === player) alertPlayer = null
+                    stopSelf()
                 }
                 prepare()
                 start()
@@ -200,6 +208,7 @@ class ProximityService : Service(), LocationListener {
         } catch (_: Exception) {
             alertPlayer?.release()
             alertPlayer = null
+            stopSelf()
         }
     }
 
