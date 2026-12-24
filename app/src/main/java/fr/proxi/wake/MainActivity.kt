@@ -24,6 +24,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.inputmethod.InputMethodManager
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.Button
@@ -66,6 +67,7 @@ class MainActivity : Activity() {
     private var userMarker: Marker? = null
     private val searchHandler = Handler(Looper.getMainLooper())
     private val searchResults = mutableListOf<SearchResult>()
+    private lateinit var suggestionAdapter: ArrayAdapter<String>
     private val searchExecutor = Executors.newSingleThreadExecutor()
     private var searchRunnable: Runnable? = null
     private var locationListener: LocationListener? = null
@@ -163,9 +165,19 @@ class MainActivity : Activity() {
             setHintTextColor(Color.rgb(145, 153, 164))
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             threshold = 1
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setDropDownHeight((280 * resources.displayMetrics.density).toInt())
             setBackgroundColor(Color.TRANSPARENT)
             setPadding(4, 0, 4, 0)
-            setAdapter(ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, mutableListOf<String>()))
+            suggestionAdapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, mutableListOf())
+            setAdapter(suggestionAdapter)
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    hideKeyboard()
+                    searchAddress()
+                    true
+                } else false
+            }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -185,14 +197,29 @@ class MainActivity : Activity() {
             }
         }
         searchShell.addView(addressInput, LinearLayout.LayoutParams(0, 62, 1f))
-        searchShell.addView(TextView(this).apply {
-            text = "⌕"
-            textSize = 27f
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(45, 90, 75))
-            setPadding(8, 0, 8, 0)
-            setOnClickListener { searchAddress() }
-        })
+        searchShell.addView(object : View(this) {
+            private val lens = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(95, 190, 150)
+                style = Paint.Style.STROKE
+                strokeWidth = 2.6f * resources.displayMetrics.density
+                strokeCap = Paint.Cap.ROUND
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val cx = width / 2f - 2f * resources.displayMetrics.density
+                val cy = height / 2f - 2f * resources.displayMetrics.density
+                val radius = 7f * resources.displayMetrics.density
+                canvas.drawCircle(cx, cy, radius, lens)
+                canvas.drawLine(
+                    cx + radius * 0.7f, cy + radius * 0.7f,
+                    cx + radius * 1.55f, cy + radius * 1.55f, lens
+                )
+            }
+        }.apply {
+            isClickable = true
+            contentDescription = "Rechercher"
+            setOnClickListener { hideKeyboard(); searchAddress() }
+        }, LinearLayout.LayoutParams((46 * resources.displayMetrics.density).toInt(), (58 * resources.displayMetrics.density).toInt()))
         searchRow.addView(searchShell, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 66))
         root.addView(searchRow)
 
@@ -456,12 +483,21 @@ class MainActivity : Activity() {
                     if (addressInput.text.toString().trim() != query) return@runOnUiThread
                     searchResults.clear()
                     searchResults.addAll(found)
-                    val adapter = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, found.map { it.label })
-                    addressInput.setAdapter(adapter)
-                    if (found.isNotEmpty() && addressInput.hasFocus()) addressInput.showDropDown()
+                    suggestionAdapter.clear()
+                    suggestionAdapter.addAll(found.map { it.label })
+                    suggestionAdapter.notifyDataSetChanged()
+                    if (found.isNotEmpty() && addressInput.hasFocus()) {
+                        addressInput.post { addressInput.showDropDown() }
+                    }
                 }
             } catch (_: Exception) {
-                // Search is optional; keep the map usable when the network is unavailable.
+                runOnUiThread {
+                    if (addressInput.text.toString().trim() == query) {
+                        searchResults.clear()
+                        suggestionAdapter.clear()
+                        suggestionAdapter.notifyDataSetChanged()
+                    }
+                }
             } finally {
                 connection?.disconnect()
             }
