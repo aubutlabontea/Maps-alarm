@@ -581,7 +581,8 @@ class MainActivity : Activity() {
                 }
                 val nearby = currentUserPoint?.let { "&bias=proximity:${it.longitude},${it.latitude}" }.orEmpty()
                 val language = Locale.getDefault().language.take(2)
-                val url = URL("https://api.geoapify.com/v1/geocode/autocomplete?text=$encoded&limit=7&format=json&lang=$language$nearby&apiKey=${java.net.URLEncoder.encode(apiKey, \"UTF-8\")}")
+                val encodedKey = java.net.URLEncoder.encode(apiKey, "UTF-8")
+                val url = URL("https://api.geoapify.com/v1/geocode/autocomplete?text=$encoded&limit=7&format=json&lang=$language$nearby&apiKey=$encodedKey")
                 connection = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 15000
