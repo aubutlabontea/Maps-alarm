@@ -239,6 +239,22 @@ class MainActivity : Activity() {
         searchAnchor = searchShell
         searchRow.addView(searchShell, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 66))
         root.addView(searchRow)
+        // Reserved space for a future non-intrusive top AdMob banner.
+        val topAdPlaceholder = TextView(this).apply {
+            text = "PUBLICITÉ"
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(105, 116, 126))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(17, 20, 24))
+                cornerRadius = 10f
+                setStroke(1, Color.rgb(38, 44, 50))
+            }
+        }
+        val topAdHeight = (48 * resources.displayMetrics.density).toInt()
+        root.addView(topAdPlaceholder,  LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, topAdHeight
+        ).apply { bottomMargin = (6 * resources.displayMetrics.density).toInt() })
 
         val instruction = TextView(this).apply {
             text = "Choisissez votre destination"
