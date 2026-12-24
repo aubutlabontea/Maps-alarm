@@ -580,9 +580,11 @@ class MainActivity : Activity() {
                     return@execute
                 }
                 val nearby = currentUserPoint?.let { "&bias=proximity:${it.longitude},${it.latitude}" }.orEmpty()
+                // ProxiWake is initially targeted at Canada: exclude unrelated worldwide matches.
+                val countryFilter = "&filter=countrycode:ca"
                 val language = Locale.getDefault().language.take(2)
                 val encodedKey = java.net.URLEncoder.encode(apiKey, "UTF-8")
-                val url = URL("https://api.geoapify.com/v1/geocode/autocomplete?text=$encoded&limit=7&format=json&lang=$language$nearby&apiKey=$encodedKey")
+                val url = URL("https://api.geoapify.com/v1/geocode/autocomplete?text=$encoded&limit=7&format=json&lang=$language$nearby$countryFilter&apiKey=$encodedKey")
                 connection = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 15000
