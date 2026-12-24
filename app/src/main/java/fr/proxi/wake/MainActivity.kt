@@ -34,6 +34,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.PopupWindow
+import android.widget.Filter
 import android.text.Editable
 import android.text.TextWatcher
 import android.os.Handler
@@ -167,9 +168,24 @@ class MainActivity : Activity() {
             threshold = 1
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             setDropDownHeight((280 * resources.displayMetrics.density).toInt())
+            setDropDownWidth(LinearLayout.LayoutParams.MATCH_PARENT)
             setBackgroundColor(Color.TRANSPARENT)
             setPadding(4, 0, 4, 0)
-            suggestionAdapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, mutableListOf())
+            suggestionAdapter = object : ArrayAdapter<String>(
+                this@MainActivity,
+                android.R.layout.simple_dropdown_item_1line,
+                mutableListOf()
+            ) {
+                private val showAllFilter = object : Filter() {
+                    override fun performFiltering(constraint: CharSequence?): FilterResults =
+                        FilterResults().apply { values = null; count = count }
+
+                    override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
+                        notifyDataSetChanged()
+                    }
+                }
+                override fun getFilter(): Filter = showAllFilter
+            }
             setAdapter(suggestionAdapter)
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_SEARCH) {
@@ -487,15 +503,21 @@ class MainActivity : Activity() {
                     suggestionAdapter.addAll(found.map { it.label })
                     suggestionAdapter.notifyDataSetChanged()
                     if (found.isNotEmpty() && addressInput.hasFocus()) {
-                        addressInput.post { addressInput.showDropDown() }
+                        addressInput.post {
+                            addressInput.requestFocus()
+                            addressInput.showDropDown()
+                        }
+                    } else if (found.isEmpty() && addressInput.hasFocus()) {
+                        addressInput.dismissDropDown()
                     }
                 }
-            } catch (_: Exception) {
+            } catch (exception: Exception) {
                 runOnUiThread {
                     if (addressInput.text.toString().trim() == query) {
                         searchResults.clear()
                         suggestionAdapter.clear()
                         suggestionAdapter.notifyDataSetChanged()
+                        Toast.makeText(this, "Suggestions indisponibles. Vérifiez votre connexion Internet.", Toast.LENGTH_SHORT).show()
                     }
                 }
             } finally {
