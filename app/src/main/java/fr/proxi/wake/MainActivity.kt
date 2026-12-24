@@ -177,8 +177,13 @@ class MainActivity : Activity() {
                 mutableListOf()
             ) {
                 private val showAllFilter = object : Filter() {
-                    override fun performFiltering(constraint: CharSequence?): FilterResults =
-                        FilterResults().apply { values = null; count = count }
+                    override fun performFiltering(constraint: CharSequence?): FilterResults {
+                        val labels = searchResults.map { it.label }
+                        return FilterResults().apply {
+                            values = labels
+                            count = labels.size
+                        }
+                    }
 
                     override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
                         notifyDataSetChanged()
