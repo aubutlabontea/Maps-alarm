@@ -2,6 +2,7 @@ package fr.proxi.wake
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -21,6 +22,7 @@ import android.os.Looper
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.inputmethod.InputMethodManager
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
@@ -170,6 +172,8 @@ class MainActivity : Activity() {
             })
             setOnItemClickListener { _, _, position, _ ->
                 searchResults.getOrNull(position)?.let { result ->
+                    hideKeyboard()
+                    addressInput.clearFocus()
                     setDestination(result.point)
                     map.controller.animateTo(result.point)
                     map.controller.setZoom(16.0)
@@ -203,11 +207,12 @@ class MainActivity : Activity() {
             setMultiTouchControls(true)
             isTilesScaledToDpi = true
             setFlingEnabled(true)
+            setBuiltInZoomControls(false)
             controller.setZoom(4.0)
             controller.setCenter(GeoPoint(56.0, -96.0))
             overlays.add(MapEventsOverlay(this@MainActivity, object : MapEventsReceiver {
                 override fun singleTapConfirmedHelper(point: GeoPoint): Boolean {
-                    setDestination(point)
+                    confirmDestination(point)
                     return true
                 }
 
@@ -270,7 +275,7 @@ class MainActivity : Activity() {
             }
         }
         audioModePicker.background = roundedDarkControl()
-        root.addView(audioModePicker)
+        audioRow.addView(audioModePicker)
         root.addView(audioRow)
 
         trackingButton = Button(this).apply {
@@ -377,22 +382,19 @@ class MainActivity : Activity() {
     }
 
     private fun makeDestinationIcon(): BitmapDrawable {
-        val size = (36 * resources.displayMetrics.density).toInt().coerceAtLeast(36)
+        val size = (44 * resources.displayMetrics.density).toInt().coerceAtLeast(44)
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val center = size / 2f
-        paint.color = Color.rgb(42, 112, 190)
-        val path = android.graphics.Path().apply {
-            moveTo(center, size - 1f)
-            cubicTo(size * 0.42f, size * 0.68f, size * 0.12f, size * 0.48f, size * 0.12f, size * 0.31f)
-            cubicTo(size * 0.12f, size * 0.08f, size * 0.88f, size * 0.08f, size * 0.88f, size * 0.31f)
-            cubicTo(size * 0.88f, size * 0.48f, size * 0.58f, size * 0.68f, center, size - 1f)
-            close()
-        }
-        canvas.drawPath(path, paint)
+        paint.color = Color.argb(55, 40, 220, 120)
+        canvas.drawCircle(center, center, center * 0.95f, paint)
         paint.color = Color.WHITE
-        canvas.drawCircle(center, size * 0.31f, size * 0.12f, paint)
+        canvas.drawCircle(center, center, center * 0.68f, paint)
+        paint.color = Color.rgb(39, 190, 105)
+        canvas.drawCircle(center, center, center * 0.53f, paint)
+        paint.color = Color.WHITE
+        canvas.drawCircle(center, center, center * 0.19f, paint)
         return BitmapDrawable(resources, bitmap)
     }
 
@@ -483,6 +485,8 @@ class MainActivity : Activity() {
                         Toast.makeText(this, "Adresse introuvable.", Toast.LENGTH_SHORT).show()
                     } else {
                         val point = GeoPoint(result.latitude, result.longitude)
+                        hideKeyboard()
+                        addressInput.clearFocus()
                         setDestination(point)
                         map.controller.animateTo(point)
                         map.controller.setZoom(15.0)
@@ -494,6 +498,20 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun hideKeyboard() {
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(addressInput.windowToken, 0)
+    }
+
+    private fun confirmDestination(point: GeoPoint) {
+        AlertDialog.Builder(this)
+            .setTitle("Définir une nouvelle position ?")
+            .setMessage("Voulez-vous choisir cet endroit comme destination ?")
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Définir") { _, _ -> setDestination(point) }
+            .show()
     }
 
     private fun setDestination(point: GeoPoint) {
