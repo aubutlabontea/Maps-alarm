@@ -123,7 +123,8 @@ class MainActivity : Activity() {
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(16, 12, 16, 8)
+            setPadding(18, 14, 18, 10)
+            setBackgroundColor(Color.rgb(10, 12, 15))
             setOnApplyWindowInsetsListener { view, insets ->
                 view.setPadding(
                     16 + insets.systemWindowInsetLeft,
@@ -144,15 +145,18 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(14, 0, 8, 0)
             background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = 28f
-                setStroke(1, Color.rgb(220, 225, 230))
+                setColor(Color.rgb(27, 30, 35))
+                cornerRadius = 24f
+                setStroke(1, Color.rgb(55, 61, 68))
             }
         }
         addressInput = AutoCompleteTextView(this).apply {
             hint = "Rechercher un lieu ou une adresse"
             setSingleLine(true)
             textSize = 15f
+            setTextColor(Color.rgb(245, 247, 250))
+            setHintTextColor(Color.rgb(145, 153, 164))
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             threshold = 2
             setBackgroundColor(Color.TRANSPARENT)
             setPadding(4, 0, 4, 0)
@@ -176,7 +180,7 @@ class MainActivity : Activity() {
         searchShell.addView(addressInput, LinearLayout.LayoutParams(0, 52, 1f))
         searchShell.addView(TextView(this).apply {
             text = "⌕"
-            textSize = 28f
+            textSize = 27f
             gravity = Gravity.CENTER
             setTextColor(Color.rgb(45, 90, 75))
             setPadding(8, 0, 8, 0)
@@ -186,8 +190,11 @@ class MainActivity : Activity() {
         root.addView(searchRow)
 
         val instruction = TextView(this).apply {
-            text = "Choisissez la destination en touchant la carte, ou recherchez une adresse."
-            setPadding(0, 6, 0, 8)
+            text = "Choisissez votre destination"
+            textSize = 14f
+            setTextColor(Color.rgb(190, 198, 208))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding(2, 12, 2, 10)
         }
         root.addView(instruction)
 
@@ -220,7 +227,10 @@ class MainActivity : Activity() {
         }
         destinationLabel = TextView(this).apply {
             text = "Aucune destination"
-            setPadding(0, 8, 8, 8)
+            textSize = 14f
+            setTextColor(Color.rgb(245, 247, 250))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding(2, 12, 8, 12)
         }
         destinationRow.addView(destinationLabel, LinearLayout.LayoutParams(0, -2, 1f))
         radiusPicker = Spinner(this).apply {
@@ -240,7 +250,10 @@ class MainActivity : Activity() {
         }
         audioRow.addView(TextView(this).apply {
             text = "Son de l'alarme"
-            setPadding(0, 8, 8, 8)
+            textSize = 14f
+            setTextColor(Color.rgb(190, 198, 208))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding(2, 12, 8, 12)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         audioModePicker = Spinner(this).apply {
             adapter = ArrayAdapter(
@@ -256,24 +269,44 @@ class MainActivity : Activity() {
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
             }
         }
-        audioRow.addView(audioModePicker)
+        audioModePicker.background = roundedDarkControl()
+        root.addView(audioModePicker)
         root.addView(audioRow)
 
         trackingButton = Button(this).apply {
             text = "Démarrer l'alerte"
+            textSize = 16f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(49, 143, 112))
+                cornerRadius = 18f
+            }
+            stateListAnimator = null
+            setPadding(18, 8, 18, 8)
             isEnabled = false
             setOnClickListener { toggleTracking() }
         }
         root.addView(trackingButton)
         val attribution = TextView(this).apply {
             text = "Carte © OpenStreetMap contributors"
-            textSize = 11f
+            textSize = 10f
+            setTextColor(Color.rgb(125, 134, 145))
             gravity = Gravity.END
+            setPadding(0, 8, 2, 2)
         }
         root.addView(attribution)
         setContentView(root)
         root.requestApplyInsets()
     }
+
+    private fun roundedDarkControl(): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(Color.rgb(27, 30, 35))
+            cornerRadius = 14f
+            setStroke(1, Color.rgb(55, 61, 68))
+        }
 
     private fun requestLocationAccess() {
         if (hasLocationPermission()) {
