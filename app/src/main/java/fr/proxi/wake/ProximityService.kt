@@ -306,7 +306,7 @@ class ProximityService : Service(), LocationListener {
         const val EXTRA_HEADPHONES_ONLY = "headphones_only"
         const val EXTRA_TRACKING = "tracking"
         private const val TRACKING_CHANNEL_ID = "tracking"
-        private const val ALERT_CHANNEL_ID = "arrival_alert"
+        private const val ALERT_CHANNEL_ID = "arrival_alert_v2"
         private const val NOTIFICATION_ID = 1
         private const val ALERT_NOTIFICATION_ID = 2
         private const val LOCATION_INTERVAL_MS = 5_000L
